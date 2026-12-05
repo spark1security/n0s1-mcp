@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.7] — unreleased (requires n0s1 1.2.8)
+
+### Changed
+
+- **`analyze_report` never sends a credential revocation.** While a revocation is approved
+  for the report (from the dashboard or `n0s1 analyze --revoke`), the tool runs nothing and
+  returns `revocation_pending`; the user sends it with `n0s1 analyze`. Revoking stays a human
+  action from the CLI or the dashboard (implemented in n0s1 1.2.8).
+- **New final statuses** `cancelled` (AI analysis stopped from the dashboard or with
+  `n0s1 analyze --cancel`) and `expired` (the backend gave up waiting for the validation step)
+  are documented in the tool description.
+- `wait_minutes` polls at the interval the backend suggests instead of a fixed 30 s.
+- Requires `n0s1>=1.2.8`.
+
 ## [1.1.0] — 2026-05-05 (Phase A1.2)
 
 ### Changed

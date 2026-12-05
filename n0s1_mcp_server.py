@@ -487,7 +487,10 @@ async def list_tools() -> list[Tool]:
                 "Side effects: sends live HTTP validation requests to check whether discovered credentials "
                 "are still active — this contacts the services where the secrets were found. "
                 "Auth: requires n0s1_api_key or N0S1_TOKEN env var (n0s1 Professional account). "
-                "Call once to queue, then poll until ai_analysis_status is 'complete' or 'failed'. "
+                "Never sends a credential revocation: while one is approved for the report it runs nothing "
+                "and returns 'revocation_pending' (the user runs `n0s1 analyze` instead). "
+                "Call once to queue, then poll until ai_analysis_status is 'complete', 'failed', "
+                "'cancelled' or 'expired'. "
                 "Pass report_file when status is 'waiting_client' to inject credentials into validators. "
                 "Pass wait_minutes to block until a terminal state or timeout; "
                 "returns ai_analysis_status='timeout' if the deadline is reached without completion."
@@ -498,7 +501,7 @@ async def list_tools() -> list[Tool]:
                     "report_uuid":  {"type": "string", "description": "UUID returned by a scan_* tool or a previous analyze_report call"},
                     "n0s1_api_key": {"type": "string", "description": "n0s1 API key (or set N0S1_TOKEN env var) — required for AI analysis"},
                     "report_file":  {"type": "string", "description": "Path to local report JSON file — required when status is 'waiting_client'"},
-                    "wait_minutes": {"type": "integer", "description": "Poll the backend every 30 s until a terminal state or this many minutes elapse. Returns ai_analysis_status='timeout' if the deadline is reached."},
+                    "wait_minutes": {"type": "integer", "description": "Poll the backend (at the interval it suggests, at least every 5 s) until a terminal state or this many minutes elapse. Returns ai_analysis_status='timeout' if the deadline is reached."},
                 },
                 "required": ["report_uuid"],
             },

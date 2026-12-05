@@ -203,7 +203,9 @@ With pre-configured credentials:
 | `report_uuid` | yes | UUID returned by a `scan_*` tool or a previous `analyze_report` call |
 | `n0s1_api_key` | no | n0s1 API key; overrides `N0S1_TOKEN` env var |
 | `report_file` | no | Path to local report JSON file — required when status is `waiting_client` |
-| `wait_minutes` | no | Poll every 30 s until a terminal state or this many minutes elapse. Returns `ai_analysis_status='timeout'` if the deadline is reached |
+| `wait_minutes` | no | Poll the backend (at the interval it suggests, at least every 5 s) until a terminal state or this many minutes elapse. Returns `ai_analysis_status='timeout'` if the deadline is reached |
+
+Final `ai_analysis_status` values: `complete`, `failed`, `cancelled` (stopped from the dashboard or with `n0s1 analyze --cancel`) and `expired` (the backend gave up waiting for the validation step, 7 days by default). `analyze_report` never sends a credential revocation: while one is approved for the report it runs nothing and returns `revocation_pending`; run `n0s1 analyze` yourself to send it.
 
 ---
 

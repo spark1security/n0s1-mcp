@@ -321,3 +321,11 @@ def test_server_json_version_matches_pyproject():
     with open(root / "server.json") as f:
         manifest = json.load(f)
     assert manifest["version"] == pyproject["project"]["version"]
+
+
+def test_analyze_report_description_covers_new_statuses_and_revocation():
+    tools = asyncio.run(server.list_tools())
+    ar = next(t for t in tools if t.name == "analyze_report")
+    for status in ("'complete'", "'failed'", "'cancelled'", "'expired'", "'revocation_pending'"):
+        assert status in ar.description
+    assert "Never sends a credential revocation" in ar.description
