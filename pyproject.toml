@@ -25,7 +25,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "n0s1>=1.2.8",
-    "mcp>=1.0.0",
+    "mcp>=1.0.0,<2",  # 2.x removed the Server decorator API used here (@app.list_tools)
 ]
 
 [project.urls]

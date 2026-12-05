@@ -14,6 +14,12 @@
 - `wait_minutes` polls at the interval the backend suggests instead of a fixed 30 s.
 - Requires `n0s1>=1.2.8`.
 
+### Fixed
+
+- **Server crashed at startup with `mcp` 2.x** (`'Server' object has no attribute
+  'list_tools'`): `mcp` 2.0 removed the decorator API this server uses. The dependency is
+  now `mcp>=1.0.0,<2` until the server is ported to the 2.x API.
+
 ## [1.1.0] — 2026-05-05 (Phase A1.2)
 
 ### Changed
