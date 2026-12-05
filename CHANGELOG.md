@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.7] — unreleased (requires n0s1 1.2.8)
+## [1.1.6.1] — unreleased (requires n0s1 1.2.8)
 
 ### Changed
 
