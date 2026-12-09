@@ -77,7 +77,7 @@ With pre-configured credentials:
 | `scan_asana` | `api_key` | Scan Asana tasks for leaked secrets |
 | `scan_wrike` | `api_key` | Scan Wrike tasks for leaked secrets |
 | `scan_local` | `scan_path` | Scan a local filesystem path for leaked secrets |
-| `get_scan_status` | `report_uuid` | Return the current status of a previously started scan |
+| `get_scan_status` | `report_uuid` | Return the current status of a scan, including its AI analysis status |
 | `get_scan_findings` | `report_uuid` | Return a paginated list of findings for a completed scan |
 | `analyze_report` | `report_uuid` | Submit or advance async AI credential validation for a scan |
 
@@ -182,11 +182,16 @@ With pre-configured credentials:
 
 `scan_local` does not support `ai_analysis`, `n0s1_api_key`, or `allow_secret_upload`. It does support `report_uuid`.
 
+**Network:** without `N0S1_TOKEN` the scan is fully local and sends nothing. With `N0S1_TOKEN` set in the server's environment, the report is uploaded to the n0s1 backend, redacted (no raw secret values), as for every n0s1 Professional scan. To validate local findings with AI, run `n0s1 local_scan --ai-analysis` from the CLI: `analyze_report` can't add AI analysis to an existing scan.
+
 ### `get_scan_status`
 
 | Parameter | Required | Description |
 |---|---|---|
 | `report_uuid` | yes | UUID returned by the originating `scan_*` call |
+| `n0s1_api_key` | no | n0s1 API key; overrides `N0S1_TOKEN` env var |
+
+Scans this server started come from its own state. For a completed scan, or a UUID it doesn't know (started elsewhere, from the dashboard, or before a restart), it asks the n0s1 backend when an API key is available, so `ai_analysis_status` is current (`cancelled`, `expired`, …). Without a key, an unknown UUID returns `status: "pending"`.
 
 ### `get_scan_findings`
 
@@ -205,7 +210,7 @@ With pre-configured credentials:
 | `report_file` | no | Path to local report JSON file — required when status is `waiting_client` |
 | `wait_minutes` | no | Poll the backend (at the interval it suggests, at least every 5 s) until a terminal state or this many minutes elapse. Returns `ai_analysis_status='timeout'` if the deadline is reached |
 
-Final `ai_analysis_status` values: `complete`, `failed`, `cancelled` (stopped from the dashboard or with `n0s1 analyze --cancel`) and `expired` (the backend gave up waiting for the validation step, 7 days by default). `analyze_report` never sends a credential revocation: while one is approved for the report it runs nothing and returns `revocation_pending`; run `n0s1 analyze` yourself to send it.
+Final `ai_analysis_status` values: `complete`, `failed`, `cancelled` (stopped from the dashboard or with `n0s1 analyze --cancel`) and `expired` (the backend gave up waiting for the validation step, 7 days by default). `skipped` means the scan was uploaded without AI analysis: there is nothing to advance, and AI analysis can't be added afterwards, so run a new scan with `ai_analysis=true`. `analyze_report` never sends a credential revocation: while one is approved for the report it runs nothing and returns `revocation_pending`; run `n0s1 analyze` yourself to send it.
 
 ---
 
@@ -263,7 +268,8 @@ Every `scan_*` tool returns a `ScanResult`:
 `get_scan_status` returns a lightweight `Status`:
 
 ```json
-{"report_uuid": "...", "status": "complete", "progress_pct": 100.0, "error": null}
+{"report_uuid": "...", "status": "complete", "progress_pct": 100.0, "error": null,
+ "ai_analysis_status": "cancelled"}
 ```
 
 `get_scan_findings` returns a paginated `FindingsPage` (50 findings per page):
@@ -284,12 +290,11 @@ Every `scan_*` tool returns a `ScanResult`:
 {
   "report_uuid": "...",
   "ai_analysis_status": "complete",
-  "findings_count": 3,
-  "validated_count": 2
+  "message": "AI analysis complete."
 }
 ```
 
-`ai_analysis_status` values: `pending` → `waiting_client` → `pending_verdict` → `complete` | `failed` | `timeout`
+`ai_analysis_status` values: `pending` / `pending_step1_batch` → `waiting_client` → `pending_verdict` / `pending_step4_batch` → `complete` | `failed` | `cancelled` | `expired`; also `timeout` (only with `wait_minutes`), `revocation_pending` and `skipped` (no AI analysis on this scan).
 
 ---
 

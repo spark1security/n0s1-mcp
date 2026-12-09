@@ -13,8 +13,20 @@
   are documented in the tool description.
 - `wait_minutes` polls at the interval the backend suggests instead of a fixed 30 s.
 - Requires `n0s1>=1.2.8`.
+- **`get_scan_status` asks the backend** for a completed scan or a UUID this server doesn't
+  know (started elsewhere or before a restart), when an API key is available (new optional
+  `n0s1_api_key`, else `N0S1_TOKEN`). It used to answer `pending` for any scan it hadn't
+  started itself, even a cancelled or complete one.
 
 ### Fixed
+
+- **`scan_local` description** said "fully local, no data sent". With `N0S1_TOKEN` set, the
+  redacted report is uploaded to the backend; the description now says so, and that AI
+  validation of local files needs the CLI (`n0s1 local_scan --ai-analysis`).
+- **`analyze_report` on a scan without AI analysis** answered "Unknown status: skipped"; it now
+  explains that there is nothing to advance and how to validate the credentials (n0s1 1.2.8).
+- **`analyze_report` during the backend's last batch step** (`pending_step4_batch`) answered
+  `skipped`; it now reports the analysis as in progress (n0s1 1.2.8).
 
 - **Server crashed at startup with `mcp` 2.x** (`'Server' object has no attribute
   'list_tools'`): `mcp` 2.0 removed the decorator API this server uses. The dependency is

@@ -329,3 +329,29 @@ def test_analyze_report_description_covers_new_statuses_and_revocation():
     for status in ("'complete'", "'failed'", "'cancelled'", "'expired'", "'revocation_pending'"):
         assert status in ar.description
     assert "Never sends a credential revocation" in ar.description
+
+
+def test_get_scan_status_passes_the_api_key(monkeypatch):
+    seen = {}
+
+    def fake(report_uuid, **kw):
+        seen.update(kw, report_uuid=report_uuid)
+        return Status(report_uuid=report_uuid, status="complete", ai_analysis_status="cancelled")
+
+    monkeypatch.setattr(server, "get_scan_status", fake)
+    results = asyncio.run(server.call_tool("get_scan_status", {"report_uuid": "abc", "n0s1_api_key": "k"}))
+    assert not results.isError
+    assert seen["report_uuid"] == "abc" and seen["n0s1_token"] == "k"
+    assert Status.model_validate(results.structuredContent).ai_analysis_status == "cancelled"
+
+
+def test_descriptions_match_what_the_tools_do():
+    tools = {t.name: t for t in asyncio.run(server.list_tools())}
+    local = tools["scan_local"]
+    assert "Fully local — no network calls" not in local.description
+    assert "N0S1_TOKEN" in local.description and "--ai-analysis" in local.description
+    assert local.annotations.openWorldHint is True
+    status = tools["get_scan_status"]
+    assert "backend" in status.description and "n0s1_api_key" in status.inputSchema["properties"]
+    assert status.annotations.openWorldHint is True
+    assert "'skipped'" in tools["analyze_report"].description
