@@ -203,6 +203,9 @@ Scans this server started come from its own state. For a completed scan, or a UU
 | `report_uuid` | yes | UUID returned by the originating `scan_*` call |
 | `page` | no | Opaque cursor from a previous response (omit for first page) |
 | `severity` | no | Filter: `info` \| `low` \| `medium` \| `high` \| `critical` |
+| `n0s1_api_key` | no | n0s1 API key; overrides `N0S1_TOKEN` env var |
+
+For a scan uploaded to n0s1, or a UUID this server doesn't know (started elsewhere or before a restart), it reads the backend's copy when an API key is available, so verdicts written after the scan are included.
 
 ### `analyze_report`
 
@@ -287,15 +290,33 @@ Every `scan_*` tool returns a `ScanResult`:
 }
 ```
 
+Once AI analysis has judged a finding, it carries its verdict (the fields are left out before that):
+
+```json
+{
+  "file": "https://...", "line": 4, "type": "gitlab-pat-routable-versioned",
+  "severity": "high", "redacted_match": "glpa****9r",
+  "id": "4847a9eb...",
+  "leak_status": "credential not valid",
+  "leak_reason": "401 Unauthorized: the token is revoked or expired",
+  "rule_result": "invalid"
+}
+```
+
+`leak_status` is one of `live valid credential`, `credential not valid`, `unable to validate`, `error testing`. `rule_result` is set on the rule path only; `analysis` (`identity`, `metadata`, `capabilities`) only for a live credential whose rule analyzes it.
+
 `analyze_report` returns an `AnalysisStatus`:
 
 ```json
 {
   "report_uuid": "...",
   "ai_analysis_status": "complete",
-  "message": "AI analysis complete."
+  "message": "AI analysis complete. Verdicts: 2 credential not valid. get_scan_findings returns each finding's verdict.",
+  "verdicts": {"credential not valid": 2}
 }
 ```
+
+`verdicts` counts findings per `leak_status` (`not validated` for findings without one); it is null until there are verdicts.
 
 `ai_analysis_status` values: `pending` / `pending_step1_batch` → `waiting_client` → `pending_verdict` / `pending_step4_batch` → `complete` | `failed` | `cancelled` | `expired`; also `timeout` (only with `wait_minutes`), `revocation_pending` and `skipped` (no AI analysis on this scan).
 
@@ -305,13 +326,17 @@ Every `scan_*` tool returns a `ScanResult`:
 
 AI analysis validates whether detected credentials are actually live. It requires an n0s1 Professional token (`N0S1_TOKEN` env var or `n0s1_api_key` parameter).
 
-### Option A — blocking (single tool call)
+### Option A — blocking (one wait)
 
-Pass `ai_analysis: true` and `wait_minutes: 10` on the scan tool. The call blocks until analysis completes or the timeout elapses.
+Scan with `ai_analysis: true`, then pass `wait_minutes` to `analyze_report`. The call blocks until analysis reaches a terminal state or the timeout elapses.
 
 ```
-scan_jira(server=..., email=..., api_key=..., n0s1_api_key=..., ai_analysis=true, wait_minutes=10)
-→ ScanResult with ai_analysis_status="complete"
+scan_jira(server=..., email=..., api_key=..., n0s1_api_key=..., ai_analysis=true)
+→ ScanResult { report_uuid: "abc123" }
+analyze_report(report_uuid="abc123", wait_minutes=10)
+→ AnalysisStatus { ai_analysis_status: "complete", verdicts: {...} }
+get_scan_findings(report_uuid="abc123")
+→ FindingsPage with each finding's leak_status
 ```
 
 ### Option B — polling (separate calls)
@@ -331,7 +356,10 @@ analyze_report(report_uuid="abc123", report_file="/path/to/report.json")
 
 # Step 4: repeat until complete
 analyze_report(report_uuid="abc123")
-→ AnalysisStatus { ai_analysis_status: "complete" }
+→ AnalysisStatus { ai_analysis_status: "complete", verdicts: {"credential not valid": 2} }
+
+# Step 5: each finding's verdict
+get_scan_findings(report_uuid="abc123")
 ```
 
 ### `allow_secret_upload`
