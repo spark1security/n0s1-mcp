@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.8] — 2026-12-10 (requires n0s1 1.2.9)
+
+### Added
+- `max_items` on every scan tool: stop after that many items, for a quick first pass.
+- `scan_local`: `exclude` and `include_default_excluded`. Dependency, build and cache folders
+  (`node_modules`, `dist`, `.venv`, `.git/objects`, ...) are skipped by default.
+- Scan results report `mode`, `uploaded` and `message`, so a client can say whether the report
+  reached n0s1 (and why not, e.g. a rejected `N0S1_TOKEN`).
+
+### Fixed
+- Cancelling a scan in the MCP client now stops it; it used to keep running in the server.
+- `scan_local` returns the backend's report UUID when it uploaded the report (the one the
+  dashboard shows), and says why a failed scan failed.
+- A token-free scan no longer contacts n0s1 at all (n0s1 1.2.9).
+
+### Docs
+- README: correct Claude Code setup (`claude mcp add n0s1 -s user -- uvx n0s1-mcp`, or a
+  project `.mcp.json`), community vs Professional mode, absolute docs link (it was broken on
+  PyPI). Release steps moved to `docs/releasing.md`.
+
 ## [1.1.7] — 2026-12-10 (requires n0s1 1.2.8)
 
 Same code as 1.1.6.1. Released under a semantic version so the MCP Registry lists it as the

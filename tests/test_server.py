@@ -355,3 +355,87 @@ def test_descriptions_match_what_the_tools_do():
     assert "backend" in status.description and "n0s1_api_key" in status.inputSchema["properties"]
     assert status.annotations.openWorldHint is True
     assert "'skipped'" in tools["analyze_report"].description
+
+
+# ─── 1.1.8: max_items, local excludes, scan outcome, cancellation ────────────
+
+def _tools():
+    return {t.name: t for t in asyncio.run(server.list_tools())}
+
+
+def test_every_scan_tool_offers_max_items():
+    scans = [t for n, t in _tools().items() if n.startswith("scan_")]
+    assert len(scans) == 10
+    assert all(t.inputSchema["properties"]["max_items"]["type"] == "integer" for t in scans)
+
+
+def test_scan_local_offers_excludes():
+    props = _tools()["scan_local"].inputSchema["properties"]
+    assert props["exclude"]["type"] == "array" and props["include_default_excluded"]["type"] == "boolean"
+
+
+def test_max_items_reaches_the_shared_spec(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(server, "scan_jira", lambda **kw: (seen.update(kw), _fake_scan_result())[1])
+    asyncio.run(server.call_tool("scan_jira", {"server": "https://x.atlassian.net", "api_key": "k",
+                                               "email": "e", "max_items": 4}))
+    assert seen["max_items"] == 4
+
+
+def test_scan_local_skips_dependencies_and_reports_the_outcome(tmp_path, monkeypatch):
+    monkeypatch.delenv("N0S1_TOKEN", raising=False)
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    (tmp_path / "app.py").write_text(f"k = '{secret}'\n")
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "bundle.js").write_text(f"k = '{secret}'\n")
+    result = server._run_local_scan(str(tmp_path))
+    assert result.status == "complete"
+    assert [os.path.basename(f.file).split("#")[0] for f in result.findings] == ["app.py"]
+    assert (result.mode, result.uploaded, result.message) == ("community", False, None)
+    everything = server._run_local_scan(str(tmp_path), include_default_excluded=True)
+    assert everything.summary.total_findings == 2
+
+
+def test_scan_local_returns_the_backend_uuid_when_uploaded(monkeypatch):
+    class FakeScanner:
+        def __init__(self, **kw):
+            self.report_sensitive_json = {}
+            self.raw_chars_scanned = 0
+            self.mode, self.uploaded, self.connection_warning = "professional", True, None
+        def scan(self):
+            return {"uuid": "backend-uuid", "findings": {}}
+    monkeypatch.setattr(server._scanner, "SecretScanner", FakeScanner)
+    result = server._run_local_scan("/tmp/x")
+    assert (result.report_uuid, result.uploaded) == ("backend-uuid", True)
+
+
+def test_scan_local_failure_says_why(monkeypatch):
+    class Broken:
+        def __init__(self, **kw):
+            raise RuntimeError("path not readable")
+    monkeypatch.setattr(server._scanner, "SecretScanner", Broken)
+    result = server._run_local_scan("/nope")
+    assert result.status == "failed" and "path not readable" in result.message
+
+
+def test_cancelling_a_call_stops_the_scan(monkeypatch):
+    import threading
+    started, seen = threading.Event(), {}
+
+    def slow_scan(**kw):
+        seen["stop"] = kw["stop_event"]
+        started.set()
+        kw["stop_event"].wait(5)          # a real scan checks it between items
+        return _fake_scan_result()
+
+    monkeypatch.setattr(server, "_run_local_scan", slow_scan)
+
+    async def run():
+        task = asyncio.create_task(server.call_tool("scan_local", {"scan_path": "/tmp/x"}))
+        await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(run())
+    assert seen["stop"].is_set()

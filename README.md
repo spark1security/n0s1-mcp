@@ -23,8 +23,28 @@ No install required. Add this to your MCP client config and run via `uvx`:
 }
 ```
 
-For Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json`  
-For Claude Code: `.claude/mcp.json` in your project, or `~/.claude/mcp.json` globally.
+For Claude Desktop: `~/Library/Application Support/Claude/claude_desktop_config.json`.
+
+For Claude Code, add it from a terminal:
+
+```bash
+claude mcp add n0s1 -s user -- uvx n0s1-mcp     # every project
+claude mcp add n0s1 -s project -- uvx n0s1-mcp  # this project only: writes .mcp.json in the project root
+```
+
+Then restart Claude Code and check it with `/mcp`.
+
+### Community or Professional mode
+
+Without an n0s1 API key, scans run in community mode: everything stays on your machine and
+nothing is sent to n0s1. With a key in `N0S1_TOKEN` (create one in the
+[n0s1 dashboard](https://n0s1.spark1.us)), scans run in Professional mode: the redacted report
+(no raw secret values) is uploaded so it shows in the dashboard, and AI validation is available.
+
+The server reads `N0S1_TOKEN` from the environment it is started in, so export it before you start
+your MCP client, or put it in the client config's `env` block (see below). Every scan result has
+`mode`, `uploaded` and `message` fields: when a key is set but n0s1 rejected it or could not be
+reached, `uploaded` is `false` and `message` says why.
 
 ## Available Tools
 
@@ -39,7 +59,7 @@ For Claude Code: `.claude/mcp.json` in your project, or `~/.claude/mcp.json` glo
 | `scan_linear` | Scan Linear issues | `api_key` |
 | `scan_asana` | Scan Asana tasks | `api_key` |
 | `scan_wrike` | Scan Wrike tasks | `api_key` |
-| `scan_local` | Scan local filesystem (with `N0S1_TOKEN` set, uploads the redacted report; no AI analysis) | `scan_path` |
+| `scan_local` | Scan a local file or folder (with `N0S1_TOKEN` set, uploads the redacted report; no AI analysis). Skips `node_modules`, `dist`, `.venv`, `.git/objects` and other dependency/cache folders by default | `scan_path` |
 | `get_scan_status` | Get status of a scan, including AI analysis; asks the backend for scans this server didn't start | `report_uuid` |
 | `get_scan_findings` | Get paginated findings for a completed scan | `report_uuid` |
 | `analyze_report` | Submit or advance async AI credential validation | `report_uuid` |
@@ -52,6 +72,12 @@ All `scan_*` tools accept these optional parameters:
 | `ai_analysis` | Queue async AI credential validation after the scan (requires n0s1 Professional) |
 | `n0s1_api_key` | n0s1 API key; overrides `N0S1_TOKEN` env var |
 | `allow_secret_upload` | Allow encrypted secrets to be uploaded to the n0s1 backend (default: `false`) |
+| `max_items` | Stop after scanning this many items (tickets, pages, messages or files): a quick first pass over a large space |
+
+`scan_local` also takes `exclude` (more file or folder names to skip) and `include_default_excluded`
+(also scan the folders skipped by default).
+
+Cancelling a scan in your MCP client stops it: the scan ends at its next item.
 
 Pass `wait_minutes` to `analyze_report` (or directly on a scan tool alongside `ai_analysis`) to block until analysis completes.
 
@@ -61,7 +87,7 @@ Credentials can be passed as tool arguments or pre-set as environment variables:
 
 | Variable | Used by |
 |----------|---------|
-| `N0S1_TOKEN` | All scan tools with `ai_analysis` — Professional mode uploads and AI analysis |
+| `N0S1_TOKEN` | All scan tools — Professional mode (report upload, AI analysis). Without it nothing is sent to n0s1 |
 | `JIRA_TOKEN` | `scan_jira`, `scan_confluence` |
 | `JIRA_EMAIL` | `scan_jira`, `scan_confluence` |
 | `SLACK_TOKEN` | `scan_slack` |
@@ -99,15 +125,8 @@ Once connected, ask your AI assistant:
 - *"Scan the /home/user/project directory for secrets"*
 - *"Run an AI analysis on the scan report abc123"*
 
-For full parameter reference and AI analysis workflow details, see [docs/ai.md](docs/ai.md).
-
-## Publishing to PyPI
-
-```bash
-pip install hatch
-hatch build
-hatch publish
-```
+For full parameter reference and AI analysis workflow details, see
+[docs/ai.md](https://github.com/spark1security/n0s1-mcp/blob/main/docs/ai.md).
 
 ## License
 

@@ -179,10 +179,13 @@ With pre-configured credentials:
 | `regex_file` | no | Path to custom regex YAML file |
 | `report_format` | no | `"n0s1"` \| `"sarif"` \| `"gitlab"` (default: `"n0s1"`) |
 | `show_matched_secret_on_logs` | no | Include raw secret values in output |
+| `max_items` | no | Stop after scanning this many files |
+| `exclude` | no | More file or folder names to skip, e.g. `["build", "fixtures"]` |
+| `include_default_excluded` | no | Also scan the folders skipped by default: `node_modules`, `dist`, `__pycache__`, `.venv`, `venv`, `.git/objects` and other caches (`.git/config` is always scanned) |
 
 `scan_local` does not support `ai_analysis`, `n0s1_api_key`, or `allow_secret_upload`. It does support `report_uuid`.
 
-**Network:** without `N0S1_TOKEN` the scan is fully local and sends nothing. With `N0S1_TOKEN` set in the server's environment, the report is uploaded to the n0s1 backend, redacted (no raw secret values), as for every n0s1 Professional scan. To validate local findings with AI, run `n0s1 local_scan --ai-analysis` from the CLI: `analyze_report` can't add AI analysis to an existing scan.
+**Network:** without `N0S1_TOKEN` the scan is fully local and sends nothing. With `N0S1_TOKEN` set in the server's environment, the report is uploaded to the n0s1 backend, redacted (no raw secret values), as for every n0s1 Professional scan. The result's `mode` (`community` / `professional`), `uploaded` and `message` fields say what happened, including a key that was set but rejected. To validate local findings with AI, run `n0s1 local_scan --ai-analysis` from the CLI: `analyze_report` can't add AI analysis to an existing scan.
 
 ### `get_scan_status`
 
