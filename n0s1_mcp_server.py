@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import threading
 import uuid
 
 from mcp.server import Server
@@ -21,6 +22,7 @@ from n0s1.mcp_tools import (
     get_scan_findings,
     get_scan_status,
     redact_match,
+    scan_outcome,
     scan_asana,
     scan_confluence,
     scan_github,
@@ -59,23 +61,35 @@ def _run_local_scan(
     report_format: str = "n0s1",
     show_matched_secret_on_logs: bool = False,
     report_uuid: str | None = None,
+    exclude: list[str] | None = None,
+    include_default_excluded: bool = False,
+    max_items: int | None = None,
+    stop_event: threading.Event | None = None,
 ) -> ScanResult:
-    report_uuid = report_uuid or str(uuid.uuid4())
+    local_uuid = report_uuid or str(uuid.uuid4())
     kwargs: dict = {
         "scan_path": scan_path,
         "show_matched_secret_on_logs": show_matched_secret_on_logs,
         "post_comment": False,
         "report_format": report_format,
+        "exclude": list(exclude or []),
+        "default_excludes": not include_default_excluded,
     }
     if regex_file:
         kwargs["regex_file"] = regex_file
     if report_uuid:
         kwargs["report_uuid"] = report_uuid
+    if max_items:
+        kwargs["max_items"] = max_items
 
     try:
         s = _scanner.SecretScanner(target="local_scan", **kwargs)
+        s.stop_event = stop_event
         report_json = s.scan()
         sensitive_json = s.report_sensitive_json
+        outcome = scan_outcome(s)
+        # Uploaded: the backend assigned the UUID the dashboard shows.
+        final_uuid = (report_json.get("uuid") if outcome.get("uploaded") else None) or local_uuid
 
         findings_list: list[Finding] = []
         for fid, f in (report_json.get("findings") or {}).items():
@@ -114,15 +128,16 @@ def _run_local_scan(
         )
         use = usage_block(s.raw_chars_scanned, report_json)
         return ScanResult(
-            report_uuid=report_uuid,
+            report_uuid=final_uuid,
             status="complete",
             summary=summary,
             findings=findings_list,
             usage=use,
+            **outcome,
         )
     except Exception as exc:
         return ScanResult(
-            report_uuid=report_uuid,
+            report_uuid=local_uuid,
             status="failed",
             summary=ScanSummary(total_findings=0, by_severity={}, by_type={}),
             usage=Usage(
@@ -131,6 +146,7 @@ def _run_local_scan(
                 tokens_saved_estimate=0,
                 savings_pct=0.0,
             ),
+            message=f"Scan failed: {exc}",
         )
 
 # ─── Output schemas (derived from Pydantic models) ───────────────────────────
@@ -176,6 +192,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["server", "email", "api_key"],
             },
@@ -207,6 +224,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["server", "email", "api_key"],
             },
@@ -235,6 +253,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key"],
             },
@@ -267,6 +286,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key", "owner"],
             },
@@ -299,6 +319,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key", "owner"],
             },
@@ -329,6 +350,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["server", "email", "api_key"],
             },
@@ -357,6 +379,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key"],
             },
@@ -386,6 +409,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key"],
             },
@@ -415,6 +439,7 @@ async def list_tools() -> list[Tool]:
                     "n0s1_api_key":  {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                     "allow_secret_upload": {"type": "boolean", "description": "Upload AES-encrypted secret values to the n0s1 backend for AI validation (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many items (tickets, pages, messages or files). Use a small value for a quick first pass."},
                 },
                 "required": ["api_key"],
             },
@@ -428,7 +453,12 @@ async def list_tools() -> list[Tool]:
                 "Never modifies scanned files. No authentication required. "
                 "Network: with no N0S1_TOKEN set the scan is fully local and sends nothing. With "
                 "N0S1_TOKEN set, the report is uploaded to the n0s1 backend (redacted: no raw "
-                "secret values), as for every n0s1 Professional scan. "
+                "secret values), as for every n0s1 Professional scan. The result's mode, uploaded and "
+                "message fields say what happened: tell the user if a key was set but the report was "
+                "not uploaded. "
+                "Skips dependency, build and cache folders by default (node_modules, dist, __pycache__, "
+                ".venv, venv, .git/objects, ...); pass exclude to skip more, or include_default_excluded "
+                "to scan them too. "
                 "AI validation of the findings isn't available from this tool; run "
                 "`n0s1 local_scan --ai-analysis` from the CLI instead. "
                 "Returns redacted findings — raw secret values are never included in the output."
@@ -441,6 +471,9 @@ async def list_tools() -> list[Tool]:
                     "report_format": {"type": "string", "enum": ["n0s1", "sarif", "gitlab"], "default": "n0s1", "description": "Output report format"},
                     "show_matched_secret_on_logs": {"type": "boolean", "description": "Include redacted secret snippets in logs (default: false)"},
                     "report_uuid": {"type": "string", "description": "UUID to assign to the scan report; overrides the auto-generated one"},
+                    "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many files. Use a small value for a quick first pass."},
+                    "exclude": {"type": "array", "items": {"type": "string"}, "description": "More file or folder names to skip, e.g. [\"build\", \"fixtures\"]"},
+                    "include_default_excluded": {"type": "boolean", "description": "Also scan the folders skipped by default (node_modules, dist, .git/objects, ...). Default: false"},
                 },
                 "required": ["scan_path"],
             },
@@ -533,6 +566,7 @@ def _make_result(model) -> CallToolResult:
 async def call_tool(name: str, arguments: dict) -> CallToolResult:
     try:
         ctx = stdio_context()
+        ctx.stop_event = threading.Event()   # set below if the client cancels this call
 
         if name == "scan_jira":
             result = await asyncio.to_thread(
@@ -547,6 +581,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -564,6 +599,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -578,6 +614,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -598,6 +635,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -618,6 +656,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -634,6 +673,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -648,6 +688,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -663,6 +704,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -678,6 +720,7 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 n0s1_token=arguments.get("n0s1_api_key") or os.getenv("N0S1_TOKEN"),
                 allow_secret_upload=arguments.get("allow_secret_upload", False),
                 report_uuid=arguments.get("report_uuid"),
+                max_items=arguments.get("max_items"),
                 ctx=ctx,
             )
             return _make_result(result)
@@ -690,6 +733,10 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 report_format=arguments.get("report_format", "n0s1"),
                 show_matched_secret_on_logs=arguments.get("show_matched_secret_on_logs", False),
                 report_uuid=arguments.get("report_uuid"),
+                exclude=arguments.get("exclude"),
+                include_default_excluded=arguments.get("include_default_excluded", False),
+                max_items=arguments.get("max_items"),
+                stop_event=ctx.stop_event,
             )
             return _make_result(result)
 
@@ -728,6 +775,11 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
         else:
             raise ValueError(f"Unknown tool: {name}")
 
+    except asyncio.CancelledError:
+        # The client cancelled the call: asyncio stops waiting, but the scan keeps running in
+        # its worker thread unless told to stop. It stops at its next item.
+        ctx.stop_event.set()
+        raise
     except Exception as e:
         return CallToolResult(
             content=[TextContent(type="text", text=f"Error running {name}: {e}")],
