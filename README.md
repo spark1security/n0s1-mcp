@@ -61,7 +61,7 @@ reached, `uploaded` is `false` and `message` says why.
 | `scan_wrike` | Scan Wrike tasks | `api_key` |
 | `scan_local` | Scan a local file or folder (with `N0S1_TOKEN` set, uploads the redacted report; no AI analysis). Skips `node_modules`, `dist`, `.venv`, `.git/objects` and other dependency/cache folders by default | `scan_path` |
 | `get_scan_status` | Get status of a scan, including AI analysis; asks the backend for scans this server didn't start | `report_uuid` |
-| `get_scan_findings` | Get paginated findings for a completed scan | `report_uuid` |
+| `get_scan_findings` | Get paginated findings for a completed scan, with each finding's AI analysis verdict once there is one | `report_uuid` |
 | `analyze_report` | Submit or advance async AI credential validation | `report_uuid` |
 
 All `scan_*` tools accept these optional parameters:

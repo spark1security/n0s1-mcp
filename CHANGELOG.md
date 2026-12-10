@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.9] — 2026-12-10 (requires n0s1 1.2.10)
+
+### Added
+- Findings carry their AI analysis verdict once there is one: `id`, `leak_status`, `leak_reason`,
+  `rule_result` and, for a live credential, `analysis`. Findings without a verdict are unchanged.
+- `analyze_report` returns `verdicts` (findings per `leak_status`) and points to `get_scan_findings`.
+- `get_scan_findings` takes `n0s1_api_key` and reads the backend's copy of an uploaded scan (or of a
+  UUID from before a restart), so verdicts written after the scan are included.
+
+### Fixed
+- docs/ai.md described a `wait_minutes` on the scan tools; it is an `analyze_report` argument.
+
 ## [1.1.8] — 2026-12-10 (requires n0s1 1.2.9)
 
 ### Added

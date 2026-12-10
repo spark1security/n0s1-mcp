@@ -439,3 +439,48 @@ def test_cancelling_a_call_stops_the_scan(monkeypatch):
 
     asyncio.run(run())
     assert seen["stop"].is_set()
+
+
+# ─── Verdicts (n0s1 1.2.10) ───────────────────────────────────────────────────
+
+def test_get_scan_findings_takes_an_api_key():
+    tools = asyncio.run(server.list_tools())
+    gf = next(t for t in tools if t.name == "get_scan_findings")
+    assert "n0s1_api_key" in gf.inputSchema["properties"]
+    assert set(gf.inputSchema["required"]) == {"report_uuid"}
+
+
+def test_get_scan_findings_forwards_the_key_and_returns_verdicts(monkeypatch):
+    from n0s1.mcp_tools.schemas import Finding, Severity
+    seen = {}
+    page = FindingsPage(
+        report_uuid="abc", total=2,
+        findings=[
+            Finding(file="f", type="gitlab-pat-routable-versioned", severity=Severity.high,
+                    redacted_match="glpa****9r", id="f1", leak_status="credential not valid",
+                    leak_reason="401", rule_result="invalid"),
+            Finding(file="g", type="generic-api-key", severity=Severity.high, redacted_match="Zq8L****Kd"),
+        ],
+        usage=Usage(tokens_in_estimate=10, tokens_out_actual=5, tokens_saved_estimate=5, savings_pct=50.0),
+    )
+
+    def fake(report_uuid, **kw):
+        seen.update(kw)
+        return page
+
+    monkeypatch.setattr(server, "get_scan_findings", fake)
+    res = asyncio.run(server.call_tool("get_scan_findings", {"report_uuid": "abc", "n0s1_api_key": "k"}))
+    assert not res.isError
+    assert seen["n0s1_token"] == "k"
+    judged, unjudged = res.structuredContent["findings"]
+    assert judged["leak_status"] == "credential not valid" and judged["rule_result"] == "invalid"
+    assert "leak_status" not in unjudged                       # no verdict: field left out
+    FindingsPage.model_validate(res.structuredContent)
+
+
+def test_analyze_report_returns_verdict_counts(monkeypatch):
+    fake_status = AnalysisStatus(report_uuid="abc", ai_analysis_status="complete", message="done",
+                                 verdicts={"credential not valid": 2})
+    monkeypatch.setattr(server, "analyze_report", lambda *a, **kw: fake_status)
+    res = asyncio.run(server.call_tool("analyze_report", {"report_uuid": "abc"}))
+    assert res.structuredContent["verdicts"] == {"credential not valid": 2}

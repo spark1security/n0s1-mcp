@@ -507,12 +507,18 @@ async def list_tools() -> list[Tool]:
                 "Return a paginated list of findings for a completed scan. "
                 "Read-only with no side effects. "
                 "All secret values are redacted — raw secrets are never returned. "
+                "Once AI analysis has judged a finding, it carries its verdict: leak_status "
+                "('live valid credential', 'credential not valid', 'unable to validate', 'error testing'), "
+                "leak_reason, rule_result and, for a live credential, analysis. "
+                "For a scan uploaded to n0s1 (or one from before a restart) it reads the backend's copy "
+                "when an API key is available (n0s1_api_key or N0S1_TOKEN). "
                 "Pass next_cursor from a previous response to retrieve subsequent pages."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "report_uuid": {"type": "string", "description": "UUID returned by the originating scan_* call"},
+                    "n0s1_api_key": {"type": "string", "description": "n0s1 API key (or set N0S1_TOKEN env var): reads verdicts written after the scan"},
                     "page":     {"type": "string", "description": "Opaque cursor from a previous response (omit for first page)"},
                     "severity": {"type": "string", "enum": ["info", "low", "medium", "high", "critical"], "description": "Filter findings to this severity level"},
                 },
@@ -531,7 +537,9 @@ async def list_tools() -> list[Tool]:
                 "Never sends a credential revocation: while one is approved for the report it runs nothing "
                 "and returns 'revocation_pending' (the user runs `n0s1 analyze` instead). "
                 "Call once to queue, then poll until ai_analysis_status is 'complete', 'failed', "
-                "'cancelled' or 'expired'. Returns 'skipped' for a scan uploaded without AI analysis: "
+                "'cancelled' or 'expired'. Once there are verdicts it returns their count per leak_status "
+                "in `verdicts`; get_scan_findings returns each finding's verdict. "
+                "Returns 'skipped' for a scan uploaded without AI analysis: "
                 "AI analysis can't be added to an existing scan, run a new scan with ai_analysis=true. "
                 "Pass report_file when status is 'waiting_client' to inject credentials into validators. "
                 "Pass wait_minutes to block until a terminal state or timeout; "
@@ -752,10 +760,12 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
         elif name == "get_scan_findings":
             severity_arg = arguments.get("severity")
             severity = Severity(severity_arg) if severity_arg else None
-            result = get_scan_findings(
+            result = await asyncio.to_thread(   # may ask the n0s1 backend
+                get_scan_findings,
                 arguments["report_uuid"],
                 page=arguments.get("page"),
                 severity=severity,
+                n0s1_token=arguments.get("n0s1_api_key"),
                 ctx=ctx,
             )
             return _make_result(result)
