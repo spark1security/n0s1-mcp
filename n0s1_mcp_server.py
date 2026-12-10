@@ -425,8 +425,12 @@ async def list_tools() -> list[Tool]:
             name="scan_local",
             description=(
                 "Scan a local filesystem path for leaked secrets (API keys, tokens, passwords). "
-                "Fully local — no network calls, no data sent to any external service. "
                 "Never modifies scanned files. No authentication required. "
+                "Network: with no N0S1_TOKEN set the scan is fully local and sends nothing. With "
+                "N0S1_TOKEN set, the report is uploaded to the n0s1 backend (redacted: no raw "
+                "secret values), as for every n0s1 Professional scan. "
+                "AI validation of the findings isn't available from this tool; run "
+                "`n0s1 local_scan --ai-analysis` from the CLI instead. "
                 "Returns redacted findings — raw secret values are never included in the output."
             ),
             inputSchema={
@@ -441,24 +445,28 @@ async def list_tools() -> list[Tool]:
                 "required": ["scan_path"],
             },
             outputSchema=_SCAN_SCHEMA,
-            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),  # uploads with N0S1_TOKEN
         ),
         Tool(
             name="get_scan_status",
             description=(
-                "Return the current status of a previously started scan. "
-                "Read-only with no side effects — queries in-process scan state only. "
-                "Returns 'pending' if the report_uuid is not yet known."
+                "Return the current status of a scan, including its AI analysis status "
+                "('cancelled', 'expired', ... as analyze_report reports them). Read-only. "
+                "Scans started by this server come from its own state; for a completed scan or a "
+                "UUID it doesn't know (started elsewhere or before a restart) it asks the n0s1 "
+                "backend when an API key is available (n0s1_api_key or N0S1_TOKEN). "
+                "Returns 'pending' if the report_uuid is known neither here nor on the backend."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "report_uuid": {"type": "string", "description": "UUID returned by the originating scan_* call"},
+                    "n0s1_api_key": {"type": "string", "description": "n0s1 API key; overrides the N0S1_TOKEN env var"},
                 },
                 "required": ["report_uuid"],
             },
             outputSchema=_STATUS_SCHEMA,
-            annotations=_READ_ANN,
+            annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),  # may ask the n0s1 backend
         ),
         Tool(
             name="get_scan_findings",
@@ -487,7 +495,11 @@ async def list_tools() -> list[Tool]:
                 "Side effects: sends live HTTP validation requests to check whether discovered credentials "
                 "are still active — this contacts the services where the secrets were found. "
                 "Auth: requires n0s1_api_key or N0S1_TOKEN env var (n0s1 Professional account). "
-                "Call once to queue, then poll until ai_analysis_status is 'complete' or 'failed'. "
+                "Never sends a credential revocation: while one is approved for the report it runs nothing "
+                "and returns 'revocation_pending' (the user runs `n0s1 analyze` instead). "
+                "Call once to queue, then poll until ai_analysis_status is 'complete', 'failed', "
+                "'cancelled' or 'expired'. Returns 'skipped' for a scan uploaded without AI analysis: "
+                "AI analysis can't be added to an existing scan, run a new scan with ai_analysis=true. "
                 "Pass report_file when status is 'waiting_client' to inject credentials into validators. "
                 "Pass wait_minutes to block until a terminal state or timeout; "
                 "returns ai_analysis_status='timeout' if the deadline is reached without completion."
@@ -498,7 +510,7 @@ async def list_tools() -> list[Tool]:
                     "report_uuid":  {"type": "string", "description": "UUID returned by a scan_* tool or a previous analyze_report call"},
                     "n0s1_api_key": {"type": "string", "description": "n0s1 API key (or set N0S1_TOKEN env var) — required for AI analysis"},
                     "report_file":  {"type": "string", "description": "Path to local report JSON file — required when status is 'waiting_client'"},
-                    "wait_minutes": {"type": "integer", "description": "Poll the backend every 30 s until a terminal state or this many minutes elapse. Returns ai_analysis_status='timeout' if the deadline is reached."},
+                    "wait_minutes": {"type": "integer", "description": "Poll the backend (at the interval it suggests, at least every 5 s) until a terminal state or this many minutes elapse. Returns ai_analysis_status='timeout' if the deadline is reached."},
                 },
                 "required": ["report_uuid"],
             },
@@ -682,7 +694,12 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
             return _make_result(result)
 
         elif name == "get_scan_status":
-            result = get_scan_status(arguments["report_uuid"], ctx=ctx)
+            result = await asyncio.to_thread(
+                get_scan_status,
+                arguments["report_uuid"],
+                n0s1_token=arguments.get("n0s1_api_key"),
+                ctx=ctx,
+            )
             return _make_result(result)
 
         elif name == "get_scan_findings":

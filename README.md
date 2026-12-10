@@ -39,8 +39,8 @@ For Claude Code: `.claude/mcp.json` in your project, or `~/.claude/mcp.json` glo
 | `scan_linear` | Scan Linear issues | `api_key` |
 | `scan_asana` | Scan Asana tasks | `api_key` |
 | `scan_wrike` | Scan Wrike tasks | `api_key` |
-| `scan_local` | Scan local filesystem | `scan_path` |
-| `get_scan_status` | Get status of a running/completed scan | `report_uuid` |
+| `scan_local` | Scan local filesystem (with `N0S1_TOKEN` set, uploads the redacted report; no AI analysis) | `scan_path` |
+| `get_scan_status` | Get status of a scan, including AI analysis; asks the backend for scans this server didn't start | `report_uuid` |
 | `get_scan_findings` | Get paginated findings for a completed scan | `report_uuid` |
 | `analyze_report` | Submit or advance async AI credential validation | `report_uuid` |
 
