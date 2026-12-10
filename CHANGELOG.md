@@ -1,6 +1,12 @@
 # Changelog
 
-## [1.1.6.1] — unreleased (requires n0s1 1.2.8)
+## [1.1.7] — 2026-12-10 (requires n0s1 1.2.8)
+
+Same code as 1.1.6.1. Released under a semantic version so the MCP Registry lists it as the
+latest version: it kept 1.1.6 as latest because `1.1.6.1` isn't valid semver, and 1.1.6 crashes
+at startup on fresh installs (it pulls in `mcp` 2.x).
+
+## [1.1.6.1] — 2026-12-10 (requires n0s1 1.2.8)
 
 ### Changed
 
