@@ -384,6 +384,41 @@ def test_max_items_reaches_the_shared_spec(monkeypatch):
     assert seen["max_items"] == 4
 
 
+@pytest.fixture(autouse=True)
+def _no_backend_calls(monkeypatch):
+    """A scan without an API key sends usage data: don't count test runs."""
+    from n0s1.controllers import spark1
+
+    def blocked(*args, **kwargs):
+        raise ConnectionError("tests don't contact the n0s1 backend")
+    monkeypatch.setattr(spark1.Spark1, "_post_request", blocked)
+
+
+def test_every_scan_tool_offers_and_passes_private(monkeypatch):
+    scans = {n: t for n, t in _tools().items() if n.startswith("scan_")}
+    assert len(scans) == 10
+    for name, tool in scans.items():
+        assert tool.inputSchema["properties"]["private"]["type"] == "boolean"
+        seen = []
+        target = "_run_local_scan" if name == "scan_local" else name
+        monkeypatch.setattr(server, target, lambda **kw: (seen.append(kw["private"]), _fake_scan_result())[1])
+        args = {k: "x" for k in tool.inputSchema.get("required", [])}
+        asyncio.run(server.call_tool(name, {**args, "private": True}))
+        asyncio.run(server.call_tool(name, args))
+        assert seen == [True, False], name
+
+
+def test_scan_local_private_reaches_the_scanner(tmp_path, monkeypatch):
+    monkeypatch.setenv("N0S1_TOKEN", "key")
+    from n0s1.controllers import spark1
+
+    def contacted(*args, **kwargs):
+        raise AssertionError("contacted n0s1")
+    monkeypatch.setattr(spark1.Spark1, "is_connected", contacted)
+    result = server._run_local_scan(str(tmp_path), private=True)
+    assert (result.status, result.mode, result.uploaded) == ("complete", "community", False)
+
+
 def test_scan_local_skips_dependencies_and_reports_the_outcome(tmp_path, monkeypatch):
     monkeypatch.delenv("N0S1_TOKEN", raising=False)
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"

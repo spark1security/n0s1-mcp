@@ -91,6 +91,7 @@ With pre-configured credentials:
 | `report_format` | `"n0s1"` \| `"sarif"` \| `"gitlab"` | `"n0s1"` | Output format |
 | `show_matched_secret_on_logs` | bool | `false` | Include raw secret values in output |
 | `ai_analysis` | bool | `false` | Queue async AI credential validation after upload (requires `n0s1_api_key` or `N0S1_TOKEN`) |
+| `private` | bool | `false` | Send nothing to the n0s1 backend: no usage data, report upload or AI analysis, even with an API key |
 | `n0s1_api_key` | str | — | n0s1 API key; overrides `N0S1_TOKEN` env var |
 | `allow_secret_upload` | bool | `false` | Upload encrypted secrets to the n0s1 backend. When `false`, credentials stay local and are injected client-side during the `waiting_client` step |
 

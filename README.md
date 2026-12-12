@@ -73,6 +73,7 @@ All `scan_*` tools accept these optional parameters:
 | `n0s1_api_key` | n0s1 API key; overrides `N0S1_TOKEN` env var |
 | `allow_secret_upload` | Allow encrypted secrets to be uploaded to the n0s1 backend (default: `false`) |
 | `max_items` | Stop after scanning this many items (tickets, pages, messages or files): a quick first pass over a large space |
+| `private` | Send nothing to the n0s1 backend: no usage data, report upload or AI analysis, even with an API key (default: `false`). Without an API key, a scan otherwise sends its scan target and report format, never findings |
 
 `scan_local` also takes `exclude` (more file or folder names to skip), `include_default_excluded`
 (also scan the folders skipped by default) and `git_branches` (also scan every branch of the git
