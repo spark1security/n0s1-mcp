@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (requires n0s1 1.2.12)
+## [1.1.11] — 2026-12-12 (requires n0s1 1.2.12)
 
 ### Added
 - `private` on every scan tool: send nothing to the n0s1 backend. From n0s1 1.2.12, a scan without
