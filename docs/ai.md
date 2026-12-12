@@ -132,6 +132,7 @@ With pre-configured credentials:
 | `repo` | no | Repository name (omit to scan all repos under `owner`) |
 | `branch` | no | Branch to scan |
 | `scope` | no | GitHub search query e.g. `search:org:myorg` |
+| `clone` | no | Scan a temporary clone (latest commit of every branch, deleted afterwards) instead of the API: faster, no rate limits. Default `false` |
 
 ### `scan_gitlab`
 
@@ -142,6 +143,10 @@ With pre-configured credentials:
 | `server` | no | GitLab URL (default: `https://gitlab.com`) |
 | `repo` | no | Project name (omit to scan all projects under `owner`) |
 | `branch` | no | Branch to scan |
+| `clone` | no | Scan a temporary clone (latest commit of every branch, deleted afterwards) instead of the API: faster, no rate limits. Default `false` |
+
+With `clone`, each file version is scanned once: a finding's `file` links to the commit and line
+(`.../blob/<sha>/<path>#L<line>`), and its `branches` lists every branch holding that version.
 
 ### `scan_zendesk`
 
@@ -182,6 +187,7 @@ With pre-configured credentials:
 | `max_items` | no | Stop after scanning this many files |
 | `exclude` | no | More file or folder names to skip, e.g. `["build", "fixtures"]` |
 | `include_default_excluded` | no | Also scan the folders skipped by default: `node_modules`, `dist`, `__pycache__`, `.venv`, `venv`, `.git/objects` and other caches (`.git/config` is always scanned) |
+| `git_branches` | no | Also scan the latest commit of every branch of the git repositories in (or holding) `scan_path`, read from git without checking anything out. Versions identical to the working tree are skipped; a finding on a branch is `<repo>@<branch>:<path>#L<line>`, with its `branches` |
 
 `scan_local` does not support `ai_analysis`, `n0s1_api_key`, or `allow_secret_upload`. It does support `report_uuid`.
 

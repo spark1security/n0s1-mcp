@@ -2,6 +2,8 @@
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 
 import pytest
@@ -484,3 +486,49 @@ def test_analyze_report_returns_verdict_counts(monkeypatch):
     monkeypatch.setattr(server, "analyze_report", lambda *a, **kw: fake_status)
     res = asyncio.run(server.call_tool("analyze_report", {"report_uuid": "abc"}))
     assert res.structuredContent["verdicts"] == {"credential not valid": 2}
+
+
+# ─── git scanning: clone, git_branches, branches on findings ─────────────────
+
+def test_git_tools_offer_clone_and_git_branches():
+    tools = _tools()
+    for name in ("scan_github", "scan_gitlab"):
+        props = tools[name].inputSchema["properties"]
+        assert props["clone"]["type"] == "boolean"
+        assert "clone" not in tools[name].inputSchema["required"]
+        assert "clone=true" in tools[name].description
+    assert tools["scan_local"].inputSchema["properties"]["git_branches"]["type"] == "boolean"
+
+
+@pytest.mark.parametrize("tool_name,args", [
+    ("scan_github", {"api_key": "k", "owner": "o", "repo": "r", "clone": True}),
+    ("scan_gitlab", {"api_key": "k", "owner": "g", "repo": "p", "clone": True}),
+])
+def test_clone_reaches_the_shared_spec(monkeypatch, tool_name, args):
+    seen = {}
+    monkeypatch.setattr(server, tool_name, lambda **kw: (seen.update(kw), _fake_scan_result())[1])
+    asyncio.run(server.call_tool(tool_name, args))
+    assert seen["clone"] is True
+    asyncio.run(server.call_tool(tool_name, {k: v for k, v in args.items() if k != "clone"}))
+    assert seen["clone"] is False
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git builds the test repository")
+def test_scan_local_git_branches_finds_a_secret_only_on_a_branch(tmp_path, monkeypatch):
+    monkeypatch.delenv("N0S1_TOKEN", raising=False)
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                                     "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", *a],
+                                    cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q")
+    (tmp_path / "README.md").write_text("hi\n")
+    git("add", "-A"); git("commit", "-qm", "one")
+    git("checkout", "-qb", "leak")
+    (tmp_path / "creds.txt").write_text("k = 'ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'\n")
+    git("add", "-A"); git("commit", "-qm", "two")
+    git("checkout", "-q", "main")
+
+    assert server._run_local_scan(str(tmp_path)).summary.total_findings == 0
+    result = asyncio.run(server.call_tool("scan_local", {"scan_path": str(tmp_path), "git_branches": True}))
+    (finding,) = ScanResult.model_validate(result.structuredContent).findings
+    assert finding.file == f"{tmp_path}@leak:creds.txt#L1"
+    assert (finding.line, finding.branches) == (1, ["leak"])
