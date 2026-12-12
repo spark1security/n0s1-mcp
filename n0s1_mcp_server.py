@@ -19,6 +19,8 @@ from n0s1.mcp_tools import (
     ToolContext,
     Usage,
     analyze_report,
+    finding_branches,
+    finding_history,
     get_scan_findings,
     get_scan_status,
     redact_match,
@@ -64,6 +66,8 @@ def _run_local_scan(
     exclude: list[str] | None = None,
     include_default_excluded: bool = False,
     max_items: int | None = None,
+    git_branches: bool = False,
+    git_history: bool = False,
     stop_event: threading.Event | None = None,
 ) -> ScanResult:
     local_uuid = report_uuid or str(uuid.uuid4())
@@ -74,6 +78,8 @@ def _run_local_scan(
         "report_format": report_format,
         "exclude": list(exclude or []),
         "default_excludes": not include_default_excluded,
+        "git_branches": bool(git_branches),
+        "git_history": bool(git_history),
     }
     if regex_file:
         kwargs["regex_file"] = regex_file
@@ -113,6 +119,8 @@ def _run_local_scan(
                 type=secret_type,
                 severity=Severity.high,
                 redacted_match=redact_match(str(raw), secret_type),
+                branches=finding_branches(f),
+                history=finding_history(f),
             ))
 
         by_severity: dict[Severity, int] = {}
@@ -270,7 +278,8 @@ async def list_tools() -> list[Tool]:
                 "Side effects: a redacted scan report is uploaded to the n0s1 backend; "
                 "set allow_secret_upload=True to also upload AES-encrypted secret values for AI validation. "
                 "Returns redacted findings — raw secret values are never included in the output. "
-                "Subject to GitHub API rate limits (5,000 req/hr authenticated)."
+                "Subject to GitHub API rate limits (5,000 req/hr authenticated); pass clone=true to "
+                "scan a temporary local clone instead (faster, no rate limits; needs only read access)."
             ),
             inputSchema={
                 "type": "object",
@@ -279,6 +288,8 @@ async def list_tools() -> list[Tool]:
                     "owner":   {"type": "string", "description": "GitHub org or user name"},
                     "repo":    {"type": "string", "description": "Repository name (optional — omit to scan all repos for owner)"},
                     "branch":  {"type": "string", "description": "Branch to scan (optional — defaults to default branch)"},
+                    "clone": {"type": "boolean", "description": "Clone each repository (bare, latest commit of every branch) into a temporary folder on this machine and scan the clone instead of fetching every file through the API: much faster for repos with many branches, and no API rate limits. The clone is deleted after each repository. Each file version is scanned once; its findings list the branches holding it and link to the commit. Default: false"},
+                    "git_history": {"type": "boolean", "description": "With clone: clone the whole history and also scan every older file version of the branches, so a secret committed and deleted later is found. Such findings have history=true and link to the commit that added the file version. Slower to clone. Default: false"},
                     "scope":   {"type": "string", "description": "Search query e.g. search:org:myorg"},
                     "report_format": {"type": "string", "enum": ["n0s1", "sarif", "gitlab"], "default": "n0s1", "description": "Output report format"},
                     "show_matched_secret_on_logs": {"type": "boolean", "description": "Include redacted secret snippets in logs (default: false)"},
@@ -303,7 +314,8 @@ async def list_tools() -> list[Tool]:
                 "Side effects: a redacted scan report is uploaded to the n0s1 backend; "
                 "set allow_secret_upload=True to also upload AES-encrypted secret values for AI validation. "
                 "Returns redacted findings — raw secret values are never included in the output. "
-                "Subject to GitLab API rate limits."
+                "Subject to GitLab API rate limits; pass clone=true to scan a temporary local clone "
+                "instead (faster, no rate limits; needs read_repository scope)."
             ),
             inputSchema={
                 "type": "object",
@@ -313,6 +325,8 @@ async def list_tools() -> list[Tool]:
                     "owner":   {"type": "string", "description": "GitLab group or user name"},
                     "repo":    {"type": "string", "description": "Project name (optional — omit to scan all projects for owner)"},
                     "branch":  {"type": "string", "description": "Branch to scan (optional — defaults to default branch)"},
+                    "clone": {"type": "boolean", "description": "Clone each repository (bare, latest commit of every branch) into a temporary folder on this machine and scan the clone instead of fetching every file through the API: much faster for repos with many branches, and no API rate limits. The clone is deleted after each repository. Each file version is scanned once; its findings list the branches holding it and link to the commit. Default: false"},
+                    "git_history": {"type": "boolean", "description": "With clone: clone the whole history and also scan every older file version of the branches, so a secret committed and deleted later is found. Such findings have history=true and link to the commit that added the file version. Slower to clone. Default: false"},
                     "report_format": {"type": "string", "enum": ["n0s1", "sarif", "gitlab"], "default": "n0s1", "description": "Output report format"},
                     "show_matched_secret_on_logs": {"type": "boolean", "description": "Include redacted secret snippets in logs (default: false)"},
                     "ai_analysis":   {"type": "boolean", "description": "Queue async AI credential validation after the scan (requires n0s1 Pro)"},
@@ -459,6 +473,9 @@ async def list_tools() -> list[Tool]:
                 "Skips dependency, build and cache folders by default (node_modules, dist, __pycache__, "
                 ".venv, venv, .git/objects, ...); pass exclude to skip more, or include_default_excluded "
                 "to scan them too. "
+                "Pass git_branches=true to also scan every branch of the git repositories found, "
+                "not only the files checked out, and git_history=true to also scan every older "
+                "file version in their history. "
                 "AI validation of the findings isn't available from this tool; run "
                 "`n0s1 local_scan --ai-analysis` from the CLI instead. "
                 "Returns redacted findings — raw secret values are never included in the output."
@@ -474,6 +491,8 @@ async def list_tools() -> list[Tool]:
                     "max_items": {"type": "integer", "minimum": 1, "description": "Stop after scanning this many files. Use a small value for a quick first pass."},
                     "exclude": {"type": "array", "items": {"type": "string"}, "description": "More file or folder names to skip, e.g. [\"build\", \"fixtures\"]"},
                     "include_default_excluded": {"type": "boolean", "description": "Also scan the folders skipped by default (node_modules, dist, .git/objects, ...). Default: false"},
+                    "git_branches": {"type": "boolean", "description": "For git repositories in (or holding) scan_path, also scan the latest commit of every branch, local and remote-tracking, read from git without checking anything out. Each file version is scanned once; versions identical to the working tree are skipped. Findings on a branch list their branches. Default: false"},
+                    "git_history": {"type": "boolean", "description": "Implies git_branches, then also scans every older file version in the history of those branches, so a secret committed and deleted later is found. Each version is scanned once; such findings have history=true, name the commit that added the file version, and list the branches whose history holds it. Default: false"},
                 },
                 "required": ["scan_path"],
             },
@@ -635,6 +654,8 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 scan_github,
                 repo=combined,
                 branch=arguments.get("branch"),
+                clone=arguments.get("clone", False),
+                git_history=arguments.get("git_history", False),
                 scope=arguments.get("scope"),
                 api_key=arguments.get("api_key") or os.getenv("GITHUB_TOKEN"),
                 report_format=arguments.get("report_format", "n0s1"),
@@ -657,6 +678,8 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 repo=combined,
                 server=arguments.get("server"),
                 branch=arguments.get("branch"),
+                clone=arguments.get("clone", False),
+                git_history=arguments.get("git_history", False),
                 api_key=arguments.get("api_key") or os.getenv("GITLAB_TOKEN"),
                 report_format=arguments.get("report_format", "n0s1"),
                 show_matched_secret_on_logs=arguments.get("show_matched_secret_on_logs", False),
@@ -744,6 +767,8 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
                 exclude=arguments.get("exclude"),
                 include_default_excluded=arguments.get("include_default_excluded", False),
                 max_items=arguments.get("max_items"),
+                git_branches=arguments.get("git_branches", False),
+                git_history=arguments.get("git_history", False),
                 stop_event=ctx.stop_event,
             )
             return _make_result(result)

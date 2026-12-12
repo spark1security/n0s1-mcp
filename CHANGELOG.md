@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.10] — 2026-12-11 (requires n0s1 1.2.11)
+
+### Added
+- `scan_github` / `scan_gitlab`: `clone` scans a temporary clone of each repository (latest commit
+  of every branch, deleted after the scan) instead of fetching every file through the API.
+- `scan_local`: `git_branches` also scans every branch of the git repositories found, read from
+  git without checking anything out.
+- Findings read from git carry `branches`: the branches holding the leaked file version.
+- `git_history` (`scan_local`, and `scan_github` / `scan_gitlab` with `clone`): also scan every
+  older file version in the history of the branches. Findings only in the history have
+  `history: true` and name the commit that added the file version.
+
 ## [1.1.9] — 2026-12-10 (requires n0s1 1.2.10)
 
 ### Added

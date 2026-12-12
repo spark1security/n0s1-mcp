@@ -74,8 +74,17 @@ All `scan_*` tools accept these optional parameters:
 | `allow_secret_upload` | Allow encrypted secrets to be uploaded to the n0s1 backend (default: `false`) |
 | `max_items` | Stop after scanning this many items (tickets, pages, messages or files): a quick first pass over a large space |
 
-`scan_local` also takes `exclude` (more file or folder names to skip) and `include_default_excluded`
-(also scan the folders skipped by default).
+`scan_local` also takes `exclude` (more file or folder names to skip), `include_default_excluded`
+(also scan the folders skipped by default) and `git_branches` (also scan every branch of the git
+repositories found, read from git without checking anything out) and `git_history` (also every
+older file version in their history: a secret committed and deleted later).
+
+`scan_github` and `scan_gitlab` take `clone`: scan a temporary clone of the repository (latest
+commit of every branch, deleted after the scan) instead of fetching every file through the API.
+Much faster for repos with many branches, with no API rate limits. Findings from git list the
+`branches` holding the leaked file version, and link to the commit and line. With `clone`,
+`git_history` clones the whole history and also scans every older file version; those findings
+have `history: true`.
 
 Cancelling a scan in your MCP client stops it: the scan ends at its next item.
 
