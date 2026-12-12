@@ -498,6 +498,8 @@ def test_git_tools_offer_clone_and_git_branches():
         assert "clone" not in tools[name].inputSchema["required"]
         assert "clone=true" in tools[name].description
     assert tools["scan_local"].inputSchema["properties"]["git_branches"]["type"] == "boolean"
+    for name in ("scan_github", "scan_gitlab", "scan_local"):
+        assert tools[name].inputSchema["properties"]["git_history"]["type"] == "boolean"
 
 
 @pytest.mark.parametrize("tool_name,args", [
@@ -511,6 +513,9 @@ def test_clone_reaches_the_shared_spec(monkeypatch, tool_name, args):
     assert seen["clone"] is True
     asyncio.run(server.call_tool(tool_name, {k: v for k, v in args.items() if k != "clone"}))
     assert seen["clone"] is False
+    assert seen["git_history"] is False
+    asyncio.run(server.call_tool(tool_name, {**args, "git_history": True}))
+    assert seen["git_history"] is True
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git builds the test repository")
@@ -532,3 +537,23 @@ def test_scan_local_git_branches_finds_a_secret_only_on_a_branch(tmp_path, monke
     (finding,) = ScanResult.model_validate(result.structuredContent).findings
     assert finding.file == f"{tmp_path}@leak:creds.txt#L1"
     assert (finding.line, finding.branches) == (1, ["leak"])
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git builds the test repository")
+def test_scan_local_git_history_finds_a_deleted_secret(tmp_path, monkeypatch):
+    monkeypatch.delenv("N0S1_TOKEN", raising=False)
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                                     "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", *a],
+                                    cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q")
+    (tmp_path / "creds.txt").write_text("k = 'ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'\n")
+    git("add", "-A"); git("commit", "-qm", "oops")
+    git("rm", "-q", "creds.txt"); git("commit", "-qm", "remove")
+    commit = subprocess.run(["git", "rev-parse", "HEAD~1"], cwd=tmp_path, capture_output=True,
+                            text=True, check=True).stdout.strip()
+
+    assert server._run_local_scan(str(tmp_path), git_branches=True).summary.total_findings == 0
+    result = asyncio.run(server.call_tool("scan_local", {"scan_path": str(tmp_path), "git_history": True}))
+    (finding,) = ScanResult.model_validate(result.structuredContent).findings
+    assert finding.file == f"{tmp_path}@{commit[:12]}:creds.txt#L1"
+    assert (finding.history, finding.branches) == (True, ["main"])
