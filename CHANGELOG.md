@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] (requires n0s1 with git scanning: `--git-branches` / `--clone`)
+## [1.1.10] — 2026-12-11 (requires n0s1 1.2.11)
 
 ### Added
 - `scan_github` / `scan_gitlab`: `clone` scans a temporary clone of each repository (latest commit
