@@ -190,6 +190,7 @@ commit that added it, and `branches` lists the branches whose history holds that
 | `report_format` | no | `"n0s1"` \| `"sarif"` \| `"gitlab"` (default: `"n0s1"`) |
 | `show_matched_secret_on_logs` | no | Include raw secret values in output |
 | `max_items` | no | Stop after scanning this many files |
+| `private` | no | Send nothing to the n0s1 backend: no usage data, report upload or AI analysis, even with an API key (default: `false`) |
 | `exclude` | no | More file or folder names to skip, e.g. `["build", "fixtures"]` |
 | `include_default_excluded` | no | Also scan the folders skipped by default: `node_modules`, `dist`, `__pycache__`, `.venv`, `venv`, `.git/objects` and other caches (`.git/config` is always scanned) |
 | `git_history` | no | Implies `git_branches`, then also scans every older file version in their history, once, at the commit that added it (`<repo>@<commit>:<path>#L<line>`, `history: true`) |
@@ -197,7 +198,7 @@ commit that added it, and `branches` lists the branches whose history holds that
 
 `scan_local` does not support `ai_analysis`, `n0s1_api_key`, or `allow_secret_upload`. It does support `report_uuid`.
 
-**Network:** without `N0S1_TOKEN` the scan is fully local and sends nothing. With `N0S1_TOKEN` set in the server's environment, the report is uploaded to the n0s1 backend, redacted (no raw secret values), as for every n0s1 Professional scan. The result's `mode` (`community` / `professional`), `uploaded` and `message` fields say what happened, including a key that was set but rejected. To validate local findings with AI, run `n0s1 local_scan --ai-analysis` from the CLI: `analyze_report` can't add AI analysis to an existing scan.
+**Network:** without `N0S1_TOKEN` the findings stay on your machine; only usage data is sent to n0s1 (scan target and report format, and n0s1 records the public IP address and its approximate location). With `private: true` nothing is sent, with or without a key. With `N0S1_TOKEN` set in the server's environment, the report is uploaded to the n0s1 backend, redacted (no raw secret values), as for every n0s1 Professional scan. The result's `mode` (`community` / `professional`), `uploaded` and `message` fields say what happened, including a key that was set but rejected. To validate local findings with AI, run `n0s1 local_scan --ai-analysis` from the CLI: `analyze_report` can't add AI analysis to an existing scan.
 
 ### `get_scan_status`
 
@@ -229,6 +230,8 @@ For a scan uploaded to n0s1, or a UUID this server doesn't know (started elsewhe
 | `wait_minutes` | no | Poll the backend (at the interval it suggests, at least every 5 s) until a terminal state or this many minutes elapse. Returns `ai_analysis_status='timeout'` if the deadline is reached |
 
 Final `ai_analysis_status` values: `complete`, `failed`, `cancelled` (stopped from the dashboard or with `n0s1 analyze --cancel`) and `expired` (the backend gave up waiting for the validation step, 7 days by default). `skipped` means the scan was uploaded without AI analysis: there is nothing to advance, and AI analysis can't be added afterwards, so run a new scan with `ai_analysis=true`. `analyze_report` never sends a credential revocation: while one is approved for the report it runs nothing and returns `revocation_pending`; run `n0s1 analyze` yourself to send it.
+
+`analyze_report` doesn't test a finished report again. To check that a rotated or revoked credential no longer works, use `n0s1 analyze --report-uuid <uuid> --report-file <report> --validate --wait` (n0s1 1.2.12 or later) or **Validate** in the dashboard, until 7 days after the scan or its last validation (30 days after the scan at most).
 
 ---
 
