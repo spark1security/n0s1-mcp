@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.11] — 2026-12-12 (requires n0s1 1.2.12)
+
+### Added
+- `private` on every scan tool: send nothing to the n0s1 backend. From n0s1 1.2.12, a scan without
+  an API key sends usage data (scan target and report format, never findings) unless it is set.
+
 ## [1.1.10] — 2026-12-11 (requires n0s1 1.2.11)
 
 ### Added

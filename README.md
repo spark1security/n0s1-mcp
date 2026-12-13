@@ -36,10 +36,12 @@ Then restart Claude Code and check it with `/mcp`.
 
 ### Community or Professional mode
 
-Without an n0s1 API key, scans run in community mode: everything stays on your machine and
-nothing is sent to n0s1. With a key in `N0S1_TOKEN` (create one in the
-[n0s1 dashboard](https://n0s1.spark1.us)), scans run in Professional mode: the redacted report
-(no raw secret values) is uploaded so it shows in the dashboard, and AI validation is available.
+Without an n0s1 API key, scans run in community mode: the findings stay on your machine. Only
+usage data is sent to n0s1: the scan target (e.g. `jira_scan`) and the report format, and n0s1
+records the public IP address and its approximate location. With `private: true` nothing is
+sent. With a key in `N0S1_TOKEN` (create one in the [n0s1 dashboard](https://n0s1.spark1.us)),
+scans run in Professional mode: the redacted report (no raw secret values) is uploaded so it
+shows in the dashboard, and AI validation is available.
 
 The server reads `N0S1_TOKEN` from the environment it is started in, so export it before you start
 your MCP client, or put it in the client config's `env` block (see below). Every scan result has
@@ -73,6 +75,7 @@ All `scan_*` tools accept these optional parameters:
 | `n0s1_api_key` | n0s1 API key; overrides `N0S1_TOKEN` env var |
 | `allow_secret_upload` | Allow encrypted secrets to be uploaded to the n0s1 backend (default: `false`) |
 | `max_items` | Stop after scanning this many items (tickets, pages, messages or files): a quick first pass over a large space |
+| `private` | Send nothing to the n0s1 backend: no usage data, report upload or AI analysis, even with an API key (default: `false`). Without an API key, a scan otherwise sends its scan target and report format, never findings |
 
 `scan_local` also takes `exclude` (more file or folder names to skip), `include_default_excluded`
 (also scan the folders skipped by default) and `git_branches` (also scan every branch of the git
@@ -96,7 +99,7 @@ Credentials can be passed as tool arguments or pre-set as environment variables:
 
 | Variable | Used by |
 |----------|---------|
-| `N0S1_TOKEN` | All scan tools — Professional mode (report upload, AI analysis). Without it nothing is sent to n0s1 |
+| `N0S1_TOKEN` | All scan tools — Professional mode (report upload, AI analysis). Without it only usage data is sent, never findings, and nothing with `private` |
 | `JIRA_TOKEN` | `scan_jira`, `scan_confluence` |
 | `JIRA_EMAIL` | `scan_jira`, `scan_confluence` |
 | `SLACK_TOKEN` | `scan_slack` |
